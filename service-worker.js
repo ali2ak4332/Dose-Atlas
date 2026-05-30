@@ -1,5 +1,5 @@
 /* Dose Atlas service worker — offline support */
-const CACHE = 'dose-atlas-v1';
+const CACHE = 'dose-atlas-v3';
 const ASSETS = [
   './',
   './index.html',

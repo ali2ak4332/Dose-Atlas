@@ -91,6 +91,12 @@
   .chip.ghost { background: transparent; border: 1px dashed var(--c); border-left-width: 3px; opacity: .72; }
   .chip.ghost .dose { color: var(--text-dim); }
   .chip-more { font-size: 10px; color: var(--text-faint); font-family: var(--mono); padding-left: 3px; }
+  .dvals { display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+  .dnum { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--c); line-height: 1.32; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dnum.ghost { opacity: .5; font-weight: 600; font-style: italic; }
+  .dval-more { font-size: 10px; color: var(--text-faint); font-family: var(--mono); }
+  .grid.compact .cell { min-height: 50px; padding: 5px 5px 6px; gap: 3px; }
+  .grid.compact .dnum { font-size: 11px; }
 
   /* Week view */
   .weekwrap { display: flex; flex-direction: column; gap: 8px; }
@@ -273,7 +279,8 @@
       <button class="icon-btn btn-ghost" id="closeBtn">✕</button>
     </div>
     <div class="log-list" id="logList"></div>
-    <div class="form">
+    <button id="addToggle" style="width:100%;display:none;margin-bottom:4px" class="btn-ghost">+ Add a missed dose for this day</button>
+    <div class="form" id="dayForm">
       <div class="form-title" id="formTitle">Log a dose</div>
       <div class="field"><label>Peptide</label><select id="fPeptide"></select></div>
       <div class="row2">
@@ -493,6 +500,8 @@ function renderMonth(){
   const y=view.getFullYear(), m=view.getMonth();
   document.getElementById('monthTitle').innerHTML = `${MONTHS[m]} <span>${y}</span>`;
   const grid = document.getElementById('grid'); grid.innerHTML='';
+  const compact = window.matchMedia('(max-width: 600px)').matches;
+  grid.classList.toggle('compact', compact);
   const first = new Date(y,m,1);
   const lead = (first.getDay()+6)%7;
   const daysIn = new Date(y,m+1,0).getDate();
@@ -510,20 +519,20 @@ function renderMonth(){
     const sched = scheduledForKey(k).filter(p=>!isLoggedDay(p.id,k));
 
     const items=[];
-    logged.forEach(e=>items.push({c:(pepById(e.peptideId)||{}).color||'#888', name:(pepById(e.peptideId)||{}).name||'?', txt:fmtDose(e.dose)+unitShort(e.unit), ghost:false}));
-    sched.forEach(p=>{ const s=p.schedule; items.push({c:p.color, name:p.name, txt:(s.dose?fmtDose(s.dose)+unitShort(s.unit):'plan'), ghost:true}); });
+    logged.forEach(e=>items.push({c:(pepById(e.peptideId)||{}).color||'#888', id:e.peptideId, name:(pepById(e.peptideId)||{}).name||'?', txt:fmtDose(e.dose)+unitShort(e.unit), ghost:false}));
+    sched.forEach(p=>{ const s=p.schedule; items.push({c:p.color, id:p.id, name:p.name, txt:(s.dose?fmtDose(s.dose)+unitShort(s.unit):'plan'), ghost:true}); });
 
     if(items.length){
-      const chips=document.createElement('div'); chips.className='chips';
+      const box=document.createElement('div'); box.className='dvals';
       items.slice(0,3).forEach(it=>{
-        const chip=document.createElement('div');
-        chip.className='chip'+(it.ghost?' ghost':'');
-        chip.style.setProperty('--c',it.c);
-        chip.innerHTML=`<span>${esc(it.name.length>9?it.name.slice(0,8)+'…':it.name)}</span><span class="dose">${esc(String(it.txt))}</span>`;
-        chips.appendChild(chip);
+        const v=document.createElement('div');
+        v.className='dnum'+(it.ghost?' ghost':'');
+        v.style.setProperty('--c',it.c);
+        v.textContent=it.txt;
+        box.appendChild(v);
       });
-      if(items.length>3){ const mo=document.createElement('div'); mo.className='chip-more'; mo.textContent=`+${items.length-3} more`; chips.appendChild(mo); }
-      cell.appendChild(chips);
+      if(items.length>3){ const mo=document.createElement('div'); mo.className='dval-more'; mo.textContent=`+${items.length-3} more`; box.appendChild(mo); }
+      cell.appendChild(box);
     }
     cell.addEventListener('click',()=>openDay(k));
     grid.appendChild(cell);
@@ -621,9 +630,20 @@ function openDay(k){
   selectedDate=k; editingId=null;
   const date=parseKey(k);
   document.getElementById('modalDate').textContent=date.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
-  document.getElementById('modalSub').textContent=date.getFullYear();
+  const isPast = stripT(date) < stripT(new Date());
+  const hasEntries = (logs[k]||[]).length>0;
+  document.getElementById('modalSub').textContent = (isPast?'Past day · ':'') + date.getFullYear();
   buildPeptideSelect(); renderLogList(); resetForm();
+  // Past dates with existing entries open as a clean record; the add form hides behind a toggle.
+  const collapse = isPast && hasEntries;
+  document.getElementById('dayForm').style.display = collapse ? 'none' : 'block';
+  document.getElementById('addToggle').style.display = collapse ? 'block' : 'none';
   document.getElementById('overlay').classList.add('open');
+}
+function revealForm(){
+  document.getElementById('dayForm').style.display='block';
+  document.getElementById('addToggle').style.display='none';
+  document.getElementById('fDose').focus();
 }
 const closeDay=()=>document.getElementById('overlay').classList.remove('open');
 function buildPeptideSelect(){
@@ -669,6 +689,8 @@ function resetForm(){
 function editEntry(id){
   const e=(logs[selectedDate]||[]).find(x=>x.id===id); if(!e) return;
   editingId=id;
+  document.getElementById('dayForm').style.display='block';
+  document.getElementById('addToggle').style.display='none';
   document.getElementById('fPeptide').value=e.peptideId;
   document.getElementById('fDose').value=e.dose;
   document.getElementById('fUnit').value=e.unit;
@@ -928,6 +950,7 @@ document.getElementById('todayBtn').onclick=()=>{ view=new Date(); render(); };
 document.getElementById('mMonth').onclick=()=>{ mode='month'; render(); };
 document.getElementById('mWeek').onclick=()=>{ mode='week'; render(); };
 document.getElementById('closeBtn').onclick=closeDay;
+document.getElementById('addToggle').onclick=revealForm;
 document.getElementById('overlay').addEventListener('click',e=>{ if(e.target.id==='overlay') closeDay(); });
 document.getElementById('saveLogBtn').onclick=saveLog;
 document.getElementById('addPepBtn').onclick=toggleAddPep;
@@ -953,6 +976,11 @@ document.getElementById('liveDose').addEventListener('input',liveFromDose);
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeDay(); closeSchedule(); closeHistory(); closePen(); } });
 
 (async()=>{ await load(); render(); })();
+
+/* Re-render when the screen rotates or resizes so the calendar adapts
+   (compact dots in portrait, full chips when there's more width). */
+let _rzT;
+window.addEventListener('resize', () => { clearTimeout(_rzT); _rzT = setTimeout(render, 150); });
 
 /* Register service worker for offline use when hosted over http(s).
    No-ops harmlessly when opened from a bare file or inside Claude. */
